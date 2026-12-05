@@ -158,7 +158,7 @@ h2{margin-top:0}
     var h=await fetch("/health").then(function(r){return r.json()});
     if(!h||!h.configured)throw{code:"not_configured"};
     var f=async function(p,o){return{text:await call(p,o)}};
-    f.json=async function(p,o){return parse(await call(p,o))};
+    f.json=async function(p,o){var t=await call(p,o);try{return parse(t)}catch(e){var t2=await call(p+"\n\nIMPORTANT: reply with valid JSON only, no markdown and no text before or after it. Escape any double quotes inside strings.",o);return parse(t2)}};
     f.limits=async function(){return{images:true}};
     return f}};
 })();
@@ -442,7 +442,7 @@ $("fxChips").addEventListener("click",function(e){var c=e.target.closest("[data-
       if(!Array.isArray(arr)||!arr.length)throw {code:"bad"};
       S.rv=arr.slice(0,n).map(function(c){return{title:String(c.title||""),parts:(c.parts||[]).slice(0,k).map(function(p){var bt=Array.isArray(p.beats)?p.beats.map(String).filter(Boolean).slice(0,3):[];return{say:fitSay(String(p.say||""),wmax),visual:String(p.visual||bt.join(" ")),beats:bt,fx:String(p.fx||"")}})}}).filter(function(c){return c.parts.length});
       S.rvd=d;S.rvh=hook;S.rvSel=0;S.src="content";save();draw();renderOut();msg.textContent="Xong, chọn content bạn thích.";
-    }catch(e){msg.textContent=(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được, thử lại sau."}
+    }catch(e){msg.textContent=(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được ("+((e&&e.code)||(e&&e.name)||"lỗi")+"), thử lại sau."}
     renderOut();btn.disabled=false;
   }
   btn.onclick=gen;window.genReview=gen;window.rvDraw=draw;renderOut();
@@ -471,7 +471,7 @@ $("fxChips").addEventListener("click",function(e){var c=e.target.closest("[data-
       S.ai=S.ai||{};
       S.scenes.forEach(function(s,i){S.ai[s.id]={k:L[i],t:String(arr[i]).trim()}});
       save();renderOut();msg.textContent="Xong.";
-    }catch(e){msg.textContent=(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được, thử lại sau."}
+    }catch(e){msg.textContent=(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được ("+((e&&e.code)||(e&&e.name)||"lỗi")+"), thử lại sau."}
     btn.disabled=false;
   };
 })();

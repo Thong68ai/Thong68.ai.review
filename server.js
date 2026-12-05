@@ -18,8 +18,8 @@ const DAILY_TOTAL = Number(process.env.DAILY_LIMIT) || 500;
 const MAX_BODY = 8 * 1024 * 1024;
 const MAX_IMAGES = 3;
 const MAX_IMAGE_B64 = 4 * 1024 * 1024;
-const MAX_PROMPT = 12000;
-const MAX_TOKENS = 4096;
+const MAX_PROMPT = 40000;
+const MAX_TOKENS = 8192;
 
 const INDEX = fs.readFileSync(path.join(__dirname, 'index.html'));
 
@@ -107,6 +107,7 @@ async function callClaude(prompt, images) {
       console.error('Lỗi từ Anthropic:', r.status, data && data.error && data.error.message);
       throw { status: r.status === 429 ? 429 : 502, code: r.status === 429 ? 'busy' : 'upstream' };
     }
+    if (data.stop_reason === 'max_tokens') console.error('Cảnh báo: phản hồi của Claude bị cắt vì hết max_tokens');
     return (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
   } finally {
     clearTimeout(timer);
@@ -123,7 +124,10 @@ async function handleSample(req, res) {
   catch (e) { return sendJson(res, (e && e.status) || 400, { error: (e && e.code) || 'bad_request' }); }
 
   const prompt = body && typeof body.prompt === 'string' ? body.prompt : '';
-  if (!prompt || prompt.length > MAX_PROMPT) return sendJson(res, 400, { error: 'bad_prompt' });
+  if (!prompt || prompt.length > MAX_PROMPT) {
+    console.error('Từ chối: prompt không hợp lệ, dài ' + prompt.length + ' ký tự');
+    return sendJson(res, 400, { error: 'bad_prompt' });
+  }
 
   const raw = Array.isArray(body.images) ? body.images : [];
   if (raw.length > MAX_IMAGES) return sendJson(res, 400, { error: 'too_many_images' });
