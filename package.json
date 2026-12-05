@@ -1,0 +1,9 @@
+{
+  "name": "video-prompt-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bộ tạo prompt video hàng loạt, có gọi Claude qua máy chủ",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
