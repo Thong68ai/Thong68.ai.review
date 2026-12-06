@@ -26,6 +26,44 @@ const IMG_HOURLY = Number(process.env.IMAGE_LIMIT_PER_HOUR) || 12;
 const IMG_DAILY = Number(process.env.IMAGE_DAILY_LIMIT) || 60;
 const IMG_SIZES = ['1024x1024', '1024x1536', '1536x1024'];
 
+// ---------- Tài khoản, điểm và thanh toán (tuỳ chọn, cần Supabase) ----------
+const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY || '';
+const ACCOUNTS = !!(SB_URL && SB_KEY);
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+const numEnv = (k, d) => (process.env[k] !== undefined && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : d);
+const FREE_POINTS = numEnv('FREE_POINTS', 3);
+const COST_CLAUDE = Math.max(0, Math.floor(numEnv('COST_CLAUDE', 1)));
+const COST_IMG = {
+  low: Math.max(0, Math.floor(numEnv('COST_IMAGE_LOW', 2))),
+  medium: Math.max(0, Math.floor(numEnv('COST_IMAGE_MEDIUM', numEnv('COST_IMAGE', 5)))),
+  high: Math.max(0, Math.floor(numEnv('COST_IMAGE_HIGH', 13)))
+};
+const REG_PER_IP_DAY = numEnv('REG_PER_IP_DAY', 3);
+const ORDER_PREFIX = (process.env.ORDER_PREFIX || 'TH').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'TH';
+const BANK_NAME = process.env.BANK_NAME || '';
+const BANK_ACCOUNT = process.env.BANK_ACCOUNT || '';
+const BANK_HOLDER = process.env.BANK_HOLDER || '';
+const SEPAY_API_KEY = process.env.SEPAY_API_KEY || '';
+const QR_BASE = (process.env.QR_BASE || 'https://qr.sepay.vn/img').replace(/\/+$/, '');
+let QR_ORIGIN = 'https://qr.sepay.vn';
+try { QR_ORIGIN = new URL(QR_BASE).origin; } catch (e) { /* giữ mặc định */ }
+const PAY_ON = !!(ACCOUNTS && BANK_NAME && BANK_ACCOUNT && SEPAY_API_KEY);
+let PACKAGES = [
+  { id: 'p1', name: 'Gói Thử', price: 50000, points: 50 },
+  { id: 'p2', name: 'Gói Chuẩn', price: 200000, points: 240 },
+  { id: 'p3', name: 'Gói Pro', price: 500000, points: 650 }
+];
+try {
+  if (process.env.PACKAGES) {
+    const a = JSON.parse(process.env.PACKAGES);
+    const ok = Array.isArray(a) && a.length && a.every((x) => x && /^[A-Za-z0-9_-]{1,20}$/.test(String(x.id)) && Number(x.price) >= 1000 && Number(x.points) >= 1);
+    if (ok) PACKAGES = a.map((x) => ({ id: String(x.id), name: String(x.name || x.id).slice(0, 40), price: Math.floor(Number(x.price)), points: Math.floor(Number(x.points)) }));
+    else console.error('PACKAGES không hợp lệ, dùng gói mặc định.');
+  }
+} catch (e) { console.error('PACKAGES không phải JSON hợp lệ, dùng gói mặc định.'); }
+const AUTH_SECRET = process.env.AUTH_SECRET || crypto.createHash('sha256').update('vbt|' + SB_KEY).digest('hex');
+
 const MAX_BODY = 8 * 1024 * 1024;
 const MAX_IMAGES = 3;
 const MAX_IMAGE_B64 = 4 * 1024 * 1024;
@@ -94,7 +132,7 @@ function secHeaders(extra) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'SAMEORIGIN',
-    'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob: " + QR_ORIGIN + "; connect-src 'self'; base-uri 'none'; form-action 'none'"
   }, extra || {});
 }
 function sendJson(res, status, obj) {
@@ -210,9 +248,204 @@ async function callImages(prompt, images, size, quality, n) {
   }
 }
 
+// ---------- truy cập Supabase qua REST ----------
+const enc = encodeURIComponent;
+async function sb(method, pathq, body, prefer) {
+  const h = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+  if (SB_KEY.startsWith('eyJ')) h.Authorization = 'Bearer ' + SB_KEY;
+  if (prefer) h.Prefer = prefer;
+  const r = await fetch(SB_URL + '/rest/v1/' + pathq, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+  const t = await r.text();
+  let d = null;
+  try { d = t ? JSON.parse(t) : null; } catch (e) { d = t; }
+  if (!r.ok) {
+    const err = new Error('Supabase ' + r.status + ': ' + ((d && d.message) || t));
+    err.status = r.status; err.dbCode = d && d.code;
+    throw err;
+  }
+  return d;
+}
+const db = {
+  async userByEmail(email) { const r = await sb('GET', 'app_users?email=eq.' + enc(email) + '&select=*&limit=1'); return (r && r[0]) || null; },
+  async userById(id) { const r = await sb('GET', 'app_users?id=eq.' + enc(id) + '&select=*&limit=1'); return (r && r[0]) || null; },
+  async createUser(u) { const r = await sb('POST', 'app_users', u, 'return=representation'); return r[0]; },
+  async patchUser(id, patch) { const r = await sb('PATCH', 'app_users?id=eq.' + enc(id), patch, 'return=representation'); return (r && r[0]) || null; },
+  async listUsers(q) {
+    let f = '';
+    if (q) f = '&email=ilike.' + enc('*' + q.replace(/[*%,()]/g, '') + '*');
+    return await sb('GET', 'app_users?select=id,email,points,disabled,created_at&order=created_at.desc&limit=20' + f);
+  },
+  async spend(uid, amount, reason) { return Number(await sb('POST', 'rpc/spend_points', { p_user: uid, p_amount: amount, p_reason: reason })); },
+  async add(uid, amount, reason, ref) { return Number(await sb('POST', 'rpc/add_points', { p_user: uid, p_amount: amount, p_reason: reason, p_ref: ref || null })); },
+  async createOrder(o) { const r = await sb('POST', 'orders', o, 'return=representation'); return r[0]; },
+  async orderByCode(code) { const r = await sb('GET', 'orders?code=eq.' + enc(code) + '&select=*&limit=1'); return (r && r[0]) || null; },
+  async patchOrder(code, patch) { return await sb('PATCH', 'orders?code=eq.' + enc(code), patch, 'return=representation'); },
+  async countPending(uid) {
+    const since = new Date(Date.now() - 3600000).toISOString();
+    const r = await sb('GET', 'orders?user_id=eq.' + enc(uid) + '&status=eq.pending&created_at=gte.' + enc(since) + '&select=code');
+    return (r || []).length;
+  }
+};
+
+// ---------- đăng nhập ----------
+function hashPw(pw, saltHex) {
+  return new Promise((resolve, reject) => crypto.scrypt(pw, Buffer.from(saltHex, 'hex'), 64, (e, k) => (e ? reject(e) : resolve(k.toString('hex')))));
+}
+function safeEq(a, b) {
+  const x = crypto.createHash('sha256').update(String(a)).digest();
+  const y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+function signTok(u) {
+  const p = Buffer.from(JSON.stringify({ u: u.id, x: Date.now() + 30 * 86400000 })).toString('base64url');
+  return p + '.' + crypto.createHmac('sha256', AUTH_SECRET).update(p).digest('base64url');
+}
+function verifyTok(t) {
+  const parts = String(t || '').split('.');
+  if (parts.length !== 2) return null;
+  const e = crypto.createHmac('sha256', AUTH_SECRET).update(parts[0]).digest('base64url');
+  if (!safeEq(parts[1], e)) return null;
+  try { const o = JSON.parse(Buffer.from(parts[0], 'base64url').toString()); return o && o.x > Date.now() ? o : null; } catch (e2) { return null; }
+}
+async function authUser(req) {
+  const h = String(req.headers.authorization || '');
+  if (!h.startsWith('Bearer ')) return null;
+  const o = verifyTok(h.slice(7).trim());
+  if (!o) return null;
+  const u = await db.userById(o.u);
+  return u && !u.disabled ? u : null;
+}
+const isAdmin = (u) => !!u && ADMIN_EMAILS.includes(String(u.email).toLowerCase());
+const pubUser = (u) => ({ email: u.email, points: u.points, admin: isAdmin(u) });
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const failHits = new Map();
+const regHits = new Map();
+function bump(map, key, limit, windowMs, peekOnly) {
+  const now = Date.now();
+  let h = map.get(key);
+  if (!h || now > h.reset) { h = { n: 0, reset: now + windowMs }; map.set(key, h); }
+  if (h.n >= limit) return false;
+  if (!peekOnly) h.n++;
+  return true;
+}
+async function bodyJson(req, res) {
+  try { return JSON.parse(await readBody(req)); }
+  catch (e) { sendJson(res, (e && e.status) || 400, { error: (e && e.code) || 'bad_request' }); return null; }
+}
+
+async function handleRegister(req, res) {
+  const b = await bodyJson(req, res); if (!b) return;
+  const email = String(b.email || '').trim().toLowerCase(), pw = String(b.password || '');
+  if (!EMAIL_RE.test(email) || email.length > 254) return sendJson(res, 400, { error: 'bad_email' });
+  if (pw.length < 8 || pw.length > 200) return sendJson(res, 400, { error: 'weak_password' });
+  if (!bump(regHits, clientIp(req), REG_PER_IP_DAY, 86400000)) return sendJson(res, 429, { error: 'too_many_signups' });
+  if (await db.userByEmail(email)) return sendJson(res, 409, { error: 'email_taken' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  let u;
+  try { u = await db.createUser({ email, pass_salt: salt, pass_hash: await hashPw(pw, salt), points: 0 }); }
+  catch (e) { if (e.status === 409 || e.dbCode === '23505') return sendJson(res, 409, { error: 'email_taken' }); throw e; }
+  if (FREE_POINTS > 0) await db.add(u.id, FREE_POINTS, 'free_trial', 'free:' + u.id);
+  u = await db.userById(u.id);
+  sendJson(res, 200, { token: signTok(u), user: pubUser(u) });
+}
+async function handleLogin(req, res) {
+  const ip = clientIp(req);
+  if (!bump(failHits, ip, 10, 600000, true)) return sendJson(res, 429, { error: 'too_many_attempts' });
+  const b = await bodyJson(req, res); if (!b) return;
+  const email = String(b.email || '').trim().toLowerCase(), pw = String(b.password || '');
+  const u = email && pw.length <= 200 ? await db.userByEmail(email) : null;
+  const ok = !!u && !u.disabled && safeEq(await hashPw(pw, u.pass_salt), u.pass_hash);
+  if (!ok) { bump(failHits, ip, 10, 600000); return sendJson(res, 401, { error: 'bad_login' }); }
+  sendJson(res, 200, { token: signTok(u), user: pubUser(u) });
+}
+function meInfo(u) {
+  return Object.assign(pubUser(u), { costs: { claude: COST_CLAUDE, image: COST_IMG }, free: FREE_POINTS, packages: PACKAGES, payOn: PAY_ON });
+}
+async function handleMe(req, res) {
+  const u = await authUser(req);
+  if (!u) return sendJson(res, 401, { error: 'login' });
+  sendJson(res, 200, meInfo(u));
+}
+async function handleOrder(req, res) {
+  const u = await authUser(req);
+  if (!u) return sendJson(res, 401, { error: 'login' });
+  if (!PAY_ON) return sendJson(res, 503, { error: 'pay_off' });
+  const b = await bodyJson(req, res); if (!b) return;
+  const pkg = PACKAGES.find((x) => x.id === String(b.package));
+  if (!pkg) return sendJson(res, 400, { error: 'bad_package' });
+  if ((await db.countPending(u.id)) >= 5) return sendJson(res, 429, { error: 'too_many_orders' });
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = ORDER_PREFIX;
+  for (let i = 0; i < 8; i++) code += A[crypto.randomInt(A.length)];
+  await db.createOrder({ code, user_id: u.id, package_id: pkg.id, amount: pkg.price, points: pkg.points, status: 'pending' });
+  const qr = QR_BASE + '?acc=' + enc(BANK_ACCOUNT) + '&bank=' + enc(BANK_NAME) + '&amount=' + pkg.price + '&des=' + enc(code);
+  sendJson(res, 200, { code, amount: pkg.price, points: pkg.points, name: pkg.name, bank: BANK_NAME, account: BANK_ACCOUNT, holder: BANK_HOLDER, qr });
+}
+async function handleOrderStatus(req, res) {
+  const u = await authUser(req);
+  if (!u) return sendJson(res, 401, { error: 'login' });
+  const code = String(new URL(req.url, 'http://localhost').searchParams.get('code') || '').toUpperCase();
+  const o = /^[A-Z0-9]{4,20}$/.test(code) ? await db.orderByCode(code) : null;
+  if (!o || o.user_id !== u.id) return sendJson(res, 404, { error: 'not_found' });
+  sendJson(res, 200, { status: o.status, points: u.points });
+}
+async function handleSepay(req, res) {
+  if (!PAY_ON) return sendJson(res, 503, { success: false });
+  const a = String(req.headers.authorization || '');
+  if (!a.startsWith('Apikey ') || !safeEq(a.slice(7).trim(), SEPAY_API_KEY)) return sendJson(res, 401, { success: false });
+  let d;
+  try { d = JSON.parse(await readBody(req)); } catch (e) { return sendJson(res, 400, { success: false }); }
+  if (!d || d.transferType !== 'in') return sendJson(res, 200, { success: true });
+  const text = (String(d.code || '') + ' ' + String(d.content || '') + ' ' + String(d.description || '')).toUpperCase();
+  const m = new RegExp(ORDER_PREFIX + '[A-Z0-9]{8}').exec(text);
+  if (!m) { console.log('SePay: giao dịch không có mã đơn, bỏ qua (id ' + d.id + ')'); return sendJson(res, 200, { success: true }); }
+  const o = await db.orderByCode(m[0]);
+  if (!o) { console.log('SePay: không thấy đơn ' + m[0]); return sendJson(res, 200, { success: true }); }
+  const paid = Number(d.transferAmount) || 0;
+  if (paid < o.amount) { console.error('SePay: đơn ' + o.code + ' chuyển thiếu (' + paid + ' < ' + o.amount + '), chưa cộng điểm'); return sendJson(res, 200, { success: true }); }
+  const left = await db.add(o.user_id, o.points, 'purchase', 'order:' + o.code);
+  if (o.status !== 'paid') await db.patchOrder(o.code, { status: 'paid', paid_at: new Date().toISOString(), txn_ref: String(d.id || d.referenceCode || '') });
+  console.log('SePay: đơn ' + o.code + (left === -2 ? ' đã cộng trước đó' : ' đã cộng ' + o.points + ' điểm'));
+  sendJson(res, 200, { success: true });
+}
+async function adminOnly(req, res) {
+  const u = await authUser(req);
+  if (!u) { sendJson(res, 401, { error: 'login' }); return null; }
+  if (!isAdmin(u)) { sendJson(res, 403, { error: 'forbidden' }); return null; }
+  return u;
+}
+async function handleAdminUsers(req, res) {
+  if (!(await adminOnly(req, res))) return;
+  const q = String(new URL(req.url, 'http://localhost').searchParams.get('q') || '').trim().toLowerCase().slice(0, 60);
+  sendJson(res, 200, { users: (await db.listUsers(q)).map((x) => ({ email: x.email, points: x.points, disabled: x.disabled, created_at: x.created_at })) });
+}
+async function handleAdminPoints(req, res) {
+  const adm = await adminOnly(req, res); if (!adm) return;
+  const b = await bodyJson(req, res); if (!b) return;
+  const delta = Math.trunc(Number(b.delta));
+  if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 1000000) return sendJson(res, 400, { error: 'bad_amount' });
+  const u = await db.userByEmail(String(b.email || '').trim().toLowerCase());
+  if (!u) return sendJson(res, 404, { error: 'not_found' });
+  const left = await db.add(u.id, delta, 'admin:' + String(b.note || '').slice(0, 60), null);
+  sendJson(res, 200, { email: u.email, points: left });
+}
+async function handleAdminPassword(req, res) {
+  if (!(await adminOnly(req, res))) return;
+  const b = await bodyJson(req, res); if (!b) return;
+  const pw = String(b.password || '');
+  if (pw.length < 8 || pw.length > 200) return sendJson(res, 400, { error: 'weak_password' });
+  const u = await db.userByEmail(String(b.email || '').trim().toLowerCase());
+  if (!u) return sendJson(res, 404, { error: 'not_found' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  await db.patchUser(u.id, { pass_salt: salt, pass_hash: await hashPw(pw, salt) });
+  sendJson(res, 200, { ok: true });
+}
+
 async function handleImage(req, res) {
   if (!OPENAI_KEY) return sendJson(res, 503, { error: 'image_not_configured' });
-  if (!codeOk(req)) return sendJson(res, 401, { error: 'bad_code' });
+  let user = null;
+  if (ACCOUNTS) { user = await authUser(req); if (!user) return sendJson(res, 401, { error: 'login' }); }
+  else if (!codeOk(req)) return sendJson(res, 401, { error: 'bad_code' });
 
   let body;
   try { body = JSON.parse(await readBody(req)); }
@@ -231,11 +464,18 @@ async function handleImage(req, res) {
   const size = IMG_SIZES.includes(body.size) ? body.size : '1024x1536';
   const quality = ['low', 'medium', 'high'].includes(body.quality) ? body.quality : 'medium';
   const n = Math.min(3, Math.max(1, Math.floor(Number(body.n)) || 1));
-  if (!allowImg(clientIp(req), n)) return sendJson(res, 429, { error: 'rate_limited' });
+  if (!allowImg(user ? 'u:' + user.id : clientIp(req), n)) return sendJson(res, 429, { error: 'rate_limited' });
 
+  const cost = (COST_IMG[quality] || COST_IMG.high) * n;
+  let left;
+  if (user && cost > 0) {
+    left = await db.spend(user.id, cost, 'image x' + n);
+    if (left < 0) return sendJson(res, 402, { error: 'no_points' });
+  }
   try {
-    sendJson(res, 200, { images: await callImages(prompt, images, size, quality, n) });
+    sendJson(res, 200, { images: await callImages(prompt, images, size, quality, n), points: left });
   } catch (e) {
+    if (user && cost > 0) await db.add(user.id, cost, 'refund image', null).catch((x) => console.error('Hoàn điểm lỗi:', x.message));
     if (e && e.name === 'AbortError') return sendJson(res, 504, { error: 'timeout' });
     sendJson(res, (e && e.status) || 502, { error: (e && e.code) || 'upstream' });
   }
@@ -243,8 +483,15 @@ async function handleImage(req, res) {
 
 async function handleSample(req, res) {
   if (!API_KEY) return sendJson(res, 503, { error: 'not_configured' });
-  if (!allowIp(clientIp(req))) return sendJson(res, 429, { error: 'rate_limited' });
-  if (!codeOk(req)) return sendJson(res, 401, { error: 'bad_code' });
+  let user = null;
+  if (ACCOUNTS) {
+    user = await authUser(req);
+    if (!user) return sendJson(res, 401, { error: 'login' });
+    if (!allowIp('u:' + user.id)) return sendJson(res, 429, { error: 'rate_limited' });
+  } else {
+    if (!allowIp(clientIp(req))) return sendJson(res, 429, { error: 'rate_limited' });
+    if (!codeOk(req)) return sendJson(res, 401, { error: 'bad_code' });
+  }
 
   let body;
   try { body = JSON.parse(await readBody(req)); }
@@ -266,10 +513,16 @@ async function handleSample(req, res) {
   }
 
   if (!allowDay()) return sendJson(res, 429, { error: 'daily_limit' });
+  let left;
+  if (user && COST_CLAUDE > 0) {
+    left = await db.spend(user.id, COST_CLAUDE, 'claude');
+    if (left < 0) return sendJson(res, 402, { error: 'no_points' });
+  }
   try {
     const text = await callClaude(prompt, images);
-    sendJson(res, 200, { text });
+    sendJson(res, 200, { text, points: left });
   } catch (e) {
+    if (user && COST_CLAUDE > 0) await db.add(user.id, COST_CLAUDE, 'refund claude', null).catch((x) => console.error('Hoàn điểm lỗi:', x.message));
     if (e && e.name === 'AbortError') return sendJson(res, 504, { error: 'timeout' });
     sendJson(res, (e && e.status) || 502, { error: (e && e.code) || 'upstream' });
   }
@@ -283,17 +536,32 @@ const server = http.createServer(async (req, res) => {
       return res.end(INDEX);
     }
     if (req.method === 'GET' && p === '/health') {
-      return sendJson(res, 200, { ok: true, configured: !!API_KEY, needsCode: !!ACCESS_CODE, images: !!OPENAI_KEY });
+      return sendJson(res, 200, { ok: true, configured: !!API_KEY, needsCode: !ACCOUNTS && !!ACCESS_CODE, images: !!OPENAI_KEY, accounts: ACCOUNTS, freePoints: ACCOUNTS ? FREE_POINTS : 0 });
     }
     if (req.method === 'POST' && p === '/api/sample') return await handleSample(req, res);
     if (req.method === 'POST' && p === '/api/image') return await handleImage(req, res);
+    if (ACCOUNTS) {
+      if (req.method === 'POST' && p === '/api/auth/register') return await handleRegister(req, res);
+      if (req.method === 'POST' && p === '/api/auth/login') return await handleLogin(req, res);
+      if (req.method === 'GET' && p === '/api/me') return await handleMe(req, res);
+      if (req.method === 'POST' && p === '/api/order') return await handleOrder(req, res);
+      if (req.method === 'GET' && p === '/api/order') return await handleOrderStatus(req, res);
+      if (req.method === 'POST' && p === '/api/pay/sepay') return await handleSepay(req, res);
+      if (req.method === 'GET' && p === '/api/admin/users') return await handleAdminUsers(req, res);
+      if (req.method === 'POST' && p === '/api/admin/points') return await handleAdminPoints(req, res);
+      if (req.method === 'POST' && p === '/api/admin/password') return await handleAdminPassword(req, res);
+    }
     sendJson(res, 404, { error: 'not_found' });
   } catch (e) {
-    console.error(e);
+    console.error(e && e.message ? e.message : e);
     if (!res.headersSent) sendJson(res, 500, { error: 'server_error' });
   }
 });
 
+if (ACCOUNTS) {
+  db.listUsers('').then(() => console.log('Supabase: kết nối được, chế độ tài khoản và điểm đang bật' + (PAY_ON ? ', thanh toán SePay: bật' : ', thanh toán: tắt (thiếu BANK_NAME, BANK_ACCOUNT hoặc SEPAY_API_KEY)')))
+    .catch((e) => console.error('Supabase: KHÔNG kết nối được hoặc chưa chạy supabase.sql ->', e.message));
+}
 server.listen(PORT, () => {
   console.log('Đang chạy tại cổng ' + PORT + (API_KEY ? '' : ' (CHƯA có ANTHROPIC_API_KEY, tính năng Claude sẽ tắt)') + (OPENAI_KEY ? ' · tạo ảnh: bật (' + IMAGE_MODELS.join(' > ') + ')' : ' · tạo ảnh: tắt (chưa có OPENAI_API_KEY)'));
 });

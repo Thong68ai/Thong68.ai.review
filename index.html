@@ -60,6 +60,15 @@ body.lite .adv{display:none!important}
 .fab{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:30;box-shadow:0 4px 14px rgba(0,0,0,.25);border-radius:99px;padding:10px 18px}
 #toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%) translateY(16px);background:var(--tx);color:var(--bg);padding:12px 18px;border-radius:10px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:40;max-width:90%}
 #toast.show{opacity:1;transform:translateX(-50%)}
+.hbtn{display:flex;gap:8px;flex:none}
+.ovl{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto}
+.ovl .box{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;width:min(520px,100%);max-height:92vh;overflow:auto}
+.ttl{font-size:19px;font-weight:700;margin:0 0 6px}
+.pay{text-align:center}
+.pay img{width:min(260px,70vw);border-radius:10px;border:1px solid var(--bd);background:#fff;margin:6px 0}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--bd);font-size:15px;text-align:left}
+.kv b{word-break:break-all;text-align:right}
+@media(max-width:480px){.s2{display:none}}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pickbox{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .thumb.big{width:100%;max-width:150px;height:150px}
@@ -72,7 +81,7 @@ a.dl{display:inline-flex;align-items:center;justify-content:center;min-height:48
 </style>
 </head>
 <body>
-<header class="top"><div><h1>Bộ tạo prompt video</h1><div class="s2">Nhập sản phẩm → chọn content → sao chép prompt</div></div><button class="g" id="advBtn">⚙ Nâng cao</button></header>
+<header class="top"><div><h1>Bộ tạo prompt video</h1><div class="s2">Nhập sản phẩm → chọn content → sao chép prompt</div></div><div class="hbtn"><button class="g" id="ptBtn" style="display:none"></button><button class="g" id="advBtn">⚙ Nâng cao</button></div></header>
 <main>
 <p class="s" id="noAi" style="display:none">Phiên bản không có Claude: bạn tự nhập mô tả sản phẩm, nhân vật và các cảnh (kèm lời thoại ở mục 5). Các nút đọc ảnh và viết content tự động bị ẩn.</p>
 
@@ -105,6 +114,7 @@ a.dl{display:inline-flex;align-items:center;justify-content:center;min-height:48
 <div><label>Chất lượng</label><select id="gQ"><option value="low">Nhanh</option><option value="medium" selected>Chuẩn</option><option value="high">Đẹp nhất</option></select></div>
 </div>
 <div class="row" style="justify-content:flex-start;margin-top:12px"><button id="gBtn">🎨 Tạo ảnh</button><span class="s" id="gMsg" style="margin:0"></span></div>
+<p class="s" id="gCost" style="margin:8px 0 0"></p>
 <div class="gal" id="gOut"></div>
 </section>
 
@@ -182,6 +192,31 @@ a.dl{display:inline-flex;align-items:center;justify-content:center;min-height:48
 </details>
 </section>
 </main>
+<div id="authBox" class="ovl" style="display:none"><div class="box">
+<div class="ttl">Đăng nhập để dùng</div>
+<p class="s" id="auHint" style="margin:0 0 6px"></p>
+<label>Email</label><input id="auEmail" type="email" autocomplete="email" inputmode="email">
+<label>Mật khẩu (ít nhất 8 ký tự)</label><input id="auPass" type="password" autocomplete="current-password">
+<div class="row" style="margin-top:12px;justify-content:flex-start"><button id="auLogin">Đăng nhập</button><button class="g" id="auReg">Tạo tài khoản</button></div>
+<p class="s" id="auMsg" style="margin-top:10px"></p>
+</div></div>
+<div id="acBox" class="ovl" style="display:none"><div class="box">
+<div class="row" style="flex-wrap:nowrap"><div class="ttl" id="acMail" style="word-break:break-all"></div><button class="d" id="acClose">Đóng</button></div>
+<p class="s" id="acInfo" style="margin:0 0 8px"></p>
+<div class="chips" id="acTabs"><span class="chip on" data-tab="buy">Mua điểm</span><span class="chip" data-tab="adm" id="acAdmTab" style="display:none">Quản trị</span></div>
+<div id="acBuy" style="margin-top:12px"><div id="pkgList"></div><div id="payBox" class="pay" style="display:none"></div></div>
+<div id="acAdm" style="display:none;margin-top:12px">
+<label>Tìm tài khoản (gõ một phần email)</label><input id="adQ">
+<div id="adList" style="margin-top:8px"></div>
+<label>Email cần cộng hoặc trừ điểm</label><input id="adEmail" inputmode="email">
+<div class="two"><div><label>Số điểm (số âm để trừ)</label><input id="adDelta" type="number" inputmode="numeric"></div><div><label>Ghi chú</label><input id="adNote"></div></div>
+<div class="row" style="justify-content:flex-start;margin-top:10px"><button id="adGo">Cộng / trừ điểm</button></div>
+<label>Đặt mật khẩu mới cho email trên (ít nhất 8 ký tự)</label><input id="adPw" autocomplete="off">
+<div class="row" style="justify-content:flex-start;margin-top:10px"><button class="g" id="adPwGo">Đặt mật khẩu mới</button></div>
+<p class="s" id="adMsg" style="margin-top:10px"></p>
+</div>
+<div class="row" style="margin-top:14px"><button class="g" id="acOut">Đăng xuất</button></div>
+</div></div>
 <button class="fab" id="goOut">Prompt ↓</button>
 <div id="toast"></div>
 <script>
@@ -198,16 +233,27 @@ a.dl{display:inline-flex;align-items:center;justify-content:center;min-height:48
         cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);res(cv.toDataURL("image/jpeg",.85))};
       im.onerror=function(){rej({code:"bad_image"})};im.src=r.result};
     r.onerror=function(){rej({code:"bad_image"})};r.readAsDataURL(file)})}
+  var TK="vbt_token";
+  function tok(){try{return localStorage.getItem(TK)||""}catch(e){return""}}
+  window.vbtTok=tok;
+  window.vbtSetTok=function(t){try{if(t)localStorage.setItem(TK,t);else localStorage.removeItem(TK)}catch(e){}};
+  async function post(url,body,retried){
+    var h={"Content-Type":"application/json","x-access-code":getCode()},t=tok();if(t)h.Authorization="Bearer "+t;
+    var resp=await fetch(url,{method:"POST",headers:h,body:JSON.stringify(body)});
+    if(resp.status===401&&!retried){
+      if(window.vbtAccounts){window.vbtSetTok("");await window.vbtShowAuth();return post(url,body,true)}
+      var c=window.prompt("Nhập mã truy cập để dùng tính năng Claude:");
+      if(!c)throw{code:"not_granted"};
+      setCode(c.trim());return post(url,body,true)}
+    var j={};try{j=await resp.json()}catch(e){}
+    if(!resp.ok){if(resp.status===402&&window.vbtOpenBuy)window.vbtOpenBuy();throw{code:j.error||"error"}}
+    if(j.points!=null&&window.vbtSetPoints)window.vbtSetPoints(j.points);
+    return j}
   async function call(prompt,opts,retried){
     var list=(opts&&opts.images)||[],imgs=[];
     for(var i=0;i<list.length;i++)imgs.push(await toData(list[i]));
-    var resp=await fetch("/api/sample",{method:"POST",headers:{"Content-Type":"application/json","x-access-code":getCode()},body:JSON.stringify({prompt:prompt,images:imgs})});
-    if(resp.status===401&&!retried){
-      var c=window.prompt("Nhập mã truy cập để dùng tính năng Claude:");
-      if(!c)throw{code:"not_granted"};
-      setCode(c.trim());return call(prompt,opts,true)}
-    if(!resp.ok){var j={};try{j=await resp.json()}catch(e){}throw{code:j.error||"error"}}
-    return (await resp.json()).text}
+    var j=await post("/api/sample",{prompt:prompt,images:imgs});
+    return j.text}
   function parse(t){t=String(t).replace(/```json|```/g,"");
     var s=t.search(/[\[{]/),e=Math.max(t.lastIndexOf("]"),t.lastIndexOf("}"));
     if(s<0||e<s)throw{code:"bad_json"};return JSON.parse(t.slice(s,e+1))}
@@ -219,15 +265,7 @@ a.dl{display:inline-flex;align-items:center;justify-content:center;min-height:48
     f.json=async function(p,o){var t=await call(p,o);try{return parse(t)}catch(e){var t2=await call(p+"\n\nIMPORTANT: reply with valid JSON only, no markdown and no text before or after it. Escape any double quotes inside strings.",o);return parse(t2)}};
     f.limits=async function(){return{images:true}};
     return f}};
-  window.vbtImage=async function(body,retried){
-    var resp=await fetch("/api/image",{method:"POST",headers:{"Content-Type":"application/json","x-access-code":getCode()},body:JSON.stringify(body)});
-    if(resp.status===401&&!retried){
-      var c=window.prompt("Nhập mã truy cập để dùng tính năng tạo ảnh:");
-      if(!c)throw{code:"not_granted"};
-      setCode(c.trim());return window.vbtImage(body,true)}
-    var j={};try{j=await resp.json()}catch(e){}
-    if(!resp.ok)throw{code:j.error||"error"};
-    return j.images}
+  window.vbtImage=async function(body){return (await post("/api/image",body)).images}
 })();
 </script>
 <script>
@@ -396,7 +434,7 @@ async function lookFrom(f){
     var l=String((r&&r.look)||"").trim();
     if(l){S.look=l;$("look").value=l;save();renderOut();m.textContent="Đã điền Ngoại hình sản phẩm từ ảnh."}
     else m.textContent="Ảnh này không thấy rõ bao bì sản phẩm. Hãy dùng ảnh hũ/hộp thật hoặc nhập tay ô Ngoại hình sản phẩm.";
-  }catch(e){m.textContent=(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa đọc được ảnh, hãy nhập tay ô Ngoại hình sản phẩm."}
+  }catch(e){m.textContent=(e&&e.code==="no_points")?"Hết điểm, hãy mua thêm điểm.":(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa đọc được ảnh, hãy nhập tay ô Ngoại hình sản phẩm."}
 }
 async function descChar(c,f){
   if(!window.SMP)return;c.desc="Đang đọc ảnh…";renderChars();
@@ -511,7 +549,7 @@ $("fxChips").addEventListener("click",function(e){var c=e.target.closest("[data-
       if(!Array.isArray(arr)||!arr.length)throw {code:"bad"};
       S.rv=arr.slice(0,n).map(function(c){return{title:String(c.title||""),parts:(c.parts||[]).slice(0,k).map(function(p){var bt=Array.isArray(p.beats)?p.beats.map(String).filter(Boolean).slice(0,3):[];return{say:fitSay(String(p.say||""),wmax),visual:String(p.visual||bt.join(" ")),beats:bt,fx:String(p.fx||"")}})}}).filter(function(c){return c.parts.length});
       S.rvd=d;S.rvh=hook;S.rvSel=0;S.src="content";save();draw();renderOut();msg.textContent="Xong, chọn content bạn thích.";
-    }catch(e){msg.textContent=(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được ("+((e&&e.code)||(e&&e.name)||"lỗi")+"), thử lại sau."}
+    }catch(e){msg.textContent=(e&&e.code==="no_points")?"Hết điểm, hãy mua thêm điểm.":(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được ("+((e&&e.code)||(e&&e.name)||"lỗi")+"), thử lại sau."}
     renderOut();btn.disabled=false;
   }
   btn.onclick=gen;window.genReview=gen;window.rvDraw=draw;renderOut();
@@ -540,7 +578,7 @@ $("fxChips").addEventListener("click",function(e){var c=e.target.closest("[data-
       S.ai=S.ai||{};
       S.scenes.forEach(function(s,i){S.ai[s.id]={k:L[i],t:String(arr[i]).trim()}});
       save();renderOut();msg.textContent="Xong.";
-    }catch(e){msg.textContent=(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được ("+((e&&e.code)||(e&&e.name)||"lỗi")+"), thử lại sau."}
+    }catch(e){msg.textContent=(e&&e.code==="no_points")?"Hết điểm, hãy mua thêm điểm.":(e&&e.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Chưa viết được ("+((e&&e.code)||(e&&e.name)||"lỗi")+"), thử lại sau."}
     btn.disabled=false;
   };
 })();
@@ -559,7 +597,7 @@ $("fxChips").addEventListener("click",function(e){var c=e.target.closest("[data-
       $("product").value=S.product;save();renderOut();
       msg.textContent=S.pimg?"Đã đọc chữ từ ảnh mô tả, bạn có thể sửa lại.":"Đã đọc chữ từ ảnh mô tả. Nhớ chọn Ảnh tham chiếu sản phẩm (hũ/chai thật) ở bên dưới.";
       if(window.genReview)window.genReview();
-    }catch(err){msg.textContent=(err&&err.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Không đọc được ảnh, thử ảnh khác."}
+    }catch(err){msg.textContent=(err&&err.code==="no_points")?"Hết điểm, hãy mua thêm điểm.":(err&&err.code==="not_granted")?"Bạn chưa cho phép dùng Claude.":"Không đọc được ảnh, thử ảnh khác."}
     e.target.value="";
   });
 })();
@@ -639,7 +677,7 @@ async function gGen(){
     gDraw();m.textContent="Xong. Bấm ✔ Chọn ở ảnh bạn thích.";
   }catch(e){
     var c=e&&e.code;
-    m.textContent=c==="not_granted"?"Bạn chưa nhập mã truy cập.":c==="rate_limited"?"Đã hết lượt tạo ảnh, thử lại sau.":c==="blocked"?"Ảnh bị từ chối do chính sách nội dung. Hãy đổi ảnh hoặc mô tả.":c==="timeout"?"Quá thời gian. Hãy chọn chất lượng Nhanh hoặc 1 ảnh.":c==="bad_key"?"Khoá OpenAI trên máy chủ không hợp lệ.":c==="no_credit"?"Tài khoản OpenAI hết tiền, hãy nạp thêm ở mục Billing của OpenAI.":c==="bad_model"?"Model tạo ảnh không dùng được. Hãy báo người quản trị cập nhật IMAGE_MODEL.":"Chưa tạo được ("+(c||"lỗi")+"), thử lại sau.";
+    m.textContent=c==="no_points"?"Hết điểm, hãy mua thêm điểm.":c==="not_granted"?"Bạn chưa nhập mã truy cập.":c==="rate_limited"?"Đã hết lượt tạo ảnh, thử lại sau.":c==="blocked"?"Ảnh bị từ chối do chính sách nội dung. Hãy đổi ảnh hoặc mô tả.":c==="timeout"?"Quá thời gian. Hãy chọn chất lượng Nhanh hoặc 1 ảnh.":c==="bad_key"?"Khoá OpenAI trên máy chủ không hợp lệ.":c==="no_credit"?"Tài khoản OpenAI hết tiền, hãy nạp thêm ở mục Billing của OpenAI.":c==="bad_model"?"Model tạo ảnh không dùng được. Hãy báo người quản trị cập nhật IMAGE_MODEL.":"Chưa tạo được ("+(c||"lỗi")+"), thử lại sau.";
   }
   btn.disabled=false;
 }
@@ -685,6 +723,120 @@ async function gPick(i){
     var z=e.target.closest("[data-gz]");if(z)z.closest(".gi").classList.toggle("big");
   });
   gShow();
+})();
+
+/* ---- Tài khoản, điểm và mua điểm (chỉ bật khi máy chủ có Supabase) ---- */
+(function(){
+  var ME=null,pollT=null,authP=null,authRes=null,FREEP=0;
+  var AUERR={bad_email:"Email không hợp lệ.",weak_password:"Mật khẩu cần ít nhất 8 ký tự.",email_taken:"Email này đã có tài khoản, hãy bấm Đăng nhập.",bad_login:"Email hoặc mật khẩu chưa đúng.",too_many_attempts:"Thử sai quá nhiều lần, hãy đợi 10 phút rồi thử lại.",too_many_signups:"Thiết bị này đã tạo quá nhiều tài khoản hôm nay."};
+  function show(id,v){$(id).style.display=v?"":"none"}
+  function pts(n){return Number(n).toLocaleString("vi-VN")}
+  async function api(path,body){
+    var h={"Content-Type":"application/json"},t=window.vbtTok&&window.vbtTok();if(t)h.Authorization="Bearer "+t;
+    var r=await fetch(path,{method:body===undefined?"GET":"POST",headers:h,body:body===undefined?undefined:JSON.stringify(body)});
+    var j={};try{j=await r.json()}catch(e){}
+    if(!r.ok)throw{status:r.status,code:j.error||"error"};
+    return j}
+  function drawPts(){var b=$("ptBtn");if(!ME){b.style.display="none";return}b.style.display="";b.textContent="💎 "+pts(ME.points)}
+  function costNote(){var e=$("gCost");if(e&&ME){var c=ME.costs.image,q=$("gQ")?$("gQ").value:"medium";e.textContent="Ảnh chất lượng này tốn "+(c[q]||c.high)+" điểm mỗi ảnh (thấp "+c.low+", vừa "+c.medium+", cao "+c.high+"). Đọc ảnh hoặc viết content tốn "+ME.costs.claude+" điểm mỗi lần."}}
+  if($("gQ"))$("gQ").addEventListener("change",costNote);
+  async function loadMe(){ME=await api("/api/me");drawPts();costNote();return ME}
+  window.vbtSetPoints=function(n){if(ME){ME.points=n;drawPts();if($("acBox").style.display!=="none")drawInfo()}};
+  window.vbtShowAuth=function(){
+    if(authP)return authP;
+    authP=new Promise(function(res){authRes=res});
+    $("auMsg").textContent="";show("authBox",true);return authP};
+  async function doAuth(kind){
+    var m=$("auMsg");m.textContent="Đang xử lý…";
+    try{
+      var j=await api("/api/auth/"+kind,{email:$("auEmail").value.trim(),password:$("auPass").value});
+      window.vbtSetTok(j.token);await loadMe();show("authBox",false);$("auPass").value="";m.textContent="";
+      if(kind==="register"&&FREEP)toast("Đã tạo tài khoản, tặng "+FREEP+" điểm dùng thử.");
+      var r=authRes;authP=null;authRes=null;if(r)r();
+    }catch(e){m.textContent=AUERR[e&&e.code]||"Không thực hiện được ("+((e&&e.code)||"lỗi")+"), thử lại sau."}
+  }
+  $("auLogin").onclick=function(){doAuth("login")};
+  $("auReg").onclick=function(){doAuth("register")};
+  $("auPass").addEventListener("keydown",function(e){if(e.key==="Enter")doAuth("login")});
+
+  function drawInfo(){
+    $("acMail").textContent=ME.email;
+    $("acInfo").textContent="Còn "+pts(ME.points)+" điểm. Đọc ảnh hoặc viết content: "+ME.costs.claude+" điểm. Tạo ảnh: "+ME.costs.image.low+" / "+ME.costs.image.medium+" / "+ME.costs.image.high+" điểm mỗi ảnh (thấp / vừa / cao)."}
+  function drawPk(){
+    show("payBox",false);show("pkgList",true);
+    if(!ME.payOn){$("pkgList").innerHTML='<p class="s">Chưa bật thanh toán tự động. Hãy liên hệ quản trị viên để nạp điểm.</p>';return}
+    $("pkgList").innerHTML=ME.packages.map(function(p){return '<div class="item"><div class="row" style="flex-wrap:nowrap"><div><b>'+esc(p.name)+'</b><div class="s" style="margin:0">'+pts(p.points)+' điểm</div></div><button data-pkg="'+esc(p.id)+'">'+pts(p.price)+'đ</button></div></div>'}).join("")}
+  function openAcc(){
+    if(!ME)return;
+    drawInfo();drawPk();show("acAdmTab",ME.admin);tab("buy");show("acBox",true);
+    loadMe().then(drawInfo).catch(function(){})}
+  window.vbtOpenBuy=openAcc;
+  function tab(k){
+    document.querySelectorAll("#acTabs .chip").forEach(function(c){c.classList.toggle("on",c.getAttribute("data-tab")===k)});
+    show("acBuy",k==="buy");show("acAdm",k==="adm");
+    if(k==="adm")adSearch()}
+  $("ptBtn").onclick=openAcc;
+  $("acClose").onclick=function(){show("acBox",false)};
+  $("acBox").addEventListener("click",function(e){if(e.target===$("acBox"))show("acBox",false)});
+  $("acTabs").addEventListener("click",function(e){var c=e.target.closest("[data-tab]");if(c)tab(c.getAttribute("data-tab"))});
+  $("acOut").onclick=function(){window.vbtSetTok("");ME=null;drawPts();show("acBox",false);clearInterval(pollT);window.vbtShowAuth()};
+
+  $("pkgList").addEventListener("click",function(e){var b=e.target.closest("[data-pkg]");if(b)buy(b.getAttribute("data-pkg"))});
+  async function buy(id){
+    var box=$("payBox");show("pkgList",false);show("payBox",true);box.innerHTML='<p class="s">Đang tạo mã thanh toán…</p>';
+    try{
+      var o=await api("/api/order",{package:id});
+      var row=function(k,v){return '<div class="kv"><span>'+k+'</span><b>'+esc(v)+'</b></div>'};
+      box.innerHTML='<p class="s">Quét mã bằng app ngân hàng, hoặc chuyển khoản theo thông tin dưới. Giữ nguyên nội dung chuyển khoản.</p><img alt="Mã QR thanh toán" src="'+esc(o.qr)+'">'+
+        row("Ngân hàng",o.bank)+row("Số tài khoản",o.account)+row("Chủ tài khoản",o.holder||"")+row("Số tiền",pts(o.amount)+"đ")+row("Nội dung",o.code)+
+        '<p class="s" id="payWait" style="margin-top:10px">Đang chờ thanh toán… điểm tự cộng sau vài giây khi tiền vào.</p>'+
+        '<div class="row" style="justify-content:center"><button class="g" id="payCp">Sao chép nội dung</button><button class="g" id="payBack">Chọn gói khác</button></div>';
+      $("payCp").onclick=function(ev){copy(o.code,ev.target)};
+      $("payBack").onclick=function(){clearInterval(pollT);drawPk()};
+      poll(o);
+    }catch(e){
+      box.innerHTML='<p class="s">'+(e&&e.code==="too_many_orders"?"Bạn đang có quá nhiều đơn chưa thanh toán, hãy đợi một lúc.":"Chưa tạo được mã thanh toán, thử lại sau.")+'</p><button class="g" id="payBack">Quay lại</button>';
+      $("payBack").onclick=drawPk}
+  }
+  function poll(o){
+    clearInterval(pollT);var n=0;
+    pollT=setInterval(async function(){
+      if(++n>225){clearInterval(pollT);return}
+      try{
+        var s=await api("/api/order?code="+encodeURIComponent(o.code));
+        if(s.status==="paid"){
+          clearInterval(pollT);ME.points=s.points;drawPts();
+          toast("Đã cộng "+pts(o.points)+" điểm. Cảm ơn bạn!");
+          if($("acBox").style.display!=="none"){drawInfo();$("payBox").innerHTML='<p class="s" style="font-size:17px">✔ Đã nhận thanh toán, đã cộng '+pts(o.points)+' điểm.</p><button class="g" id="payBack">Mua thêm</button>';$("payBack").onclick=drawPk}
+        }
+      }catch(e){}
+    },4000)}
+
+  /* quản trị */
+  var adT;
+  async function adSearch(){
+    try{
+      var j=await api("/api/admin/users?q="+encodeURIComponent($("adQ").value.trim()));
+      $("adList").innerHTML=(j.users||[]).map(function(u){return '<div class="kv" data-em="'+esc(u.email)+'" style="cursor:pointer"><span>'+esc(u.email)+'</span><b>'+pts(u.points)+'</b></div>'}).join("")||'<p class="s">Không có tài khoản.</p>'
+    }catch(e){$("adList").innerHTML='<p class="s">Không tải được danh sách.</p>'}}
+  $("adQ").addEventListener("input",function(){clearTimeout(adT);adT=setTimeout(adSearch,350)});
+  $("adList").addEventListener("click",function(e){var r=e.target.closest("[data-em]");if(r)$("adEmail").value=r.getAttribute("data-em")});
+  $("adGo").onclick=async function(){
+    var m=$("adMsg");m.textContent="Đang xử lý…";
+    try{var j=await api("/api/admin/points",{email:$("adEmail").value.trim(),delta:+$("adDelta").value,note:$("adNote").value});m.textContent="Đã cập nhật: "+j.email+" còn "+pts(j.points)+" điểm.";adSearch()}
+    catch(e){m.textContent=e&&e.code==="not_found"?"Không tìm thấy email này.":e&&e.code==="bad_amount"?"Số điểm không hợp lệ.":"Không thực hiện được ("+((e&&e.code)||"lỗi")+")."}};
+  $("adPwGo").onclick=async function(){
+    var m=$("adMsg");m.textContent="Đang xử lý…";
+    try{await api("/api/admin/password",{email:$("adEmail").value.trim(),password:$("adPw").value});$("adPw").value="";m.textContent="Đã đặt mật khẩu mới. Hãy gửi mật khẩu này cho khách."}
+    catch(e){m.textContent=e&&e.code==="weak_password"?"Mật khẩu cần ít nhất 8 ký tự.":e&&e.code==="not_found"?"Không tìm thấy email này.":"Không thực hiện được ("+((e&&e.code)||"lỗi")+")."}};
+
+  fetch("/health").then(function(r){return r.json()}).then(async function(h){
+    if(!h||!h.accounts)return;
+    window.vbtAccounts=true;FREEP=h.freePoints||0;
+    $("auHint").textContent=FREEP?"Tài khoản mới được tặng "+FREEP+" điểm dùng thử.":"";
+    if(window.vbtTok()){try{await loadMe();return}catch(e){if(!e||e.status!==401)return}}
+    window.vbtShowAuth()
+  }).catch(function(){});
 })();
 </script>
 </body>
