@@ -107,6 +107,13 @@ a.dl{display:inline-flex;align-items:center;justify-content:center;min-height:48
 <p class="s" id="gSrc" style="margin:6px 0 0"></p>
 <label>Kiểu ảnh</label>
 <div class="chips" id="giChips"><span class="chip on" data-gi="0">Cầm sản phẩm giới thiệu</span><span class="chip" data-gi="1">Đang dùng thử</span><span class="chip" data-gi="2">Sản phẩm trên bàn</span><span class="chip" data-gi="3">Mở hộp</span></div>
+<label>Bối cảnh</label>
+<div class="chips" id="goScene"></div>
+<label>Ánh sáng</label>
+<div class="chips" id="goLight"></div>
+<label>Góc chụp</label>
+<div class="chips" id="goCam"></div>
+<p class="s" style="margin:6px 0 0">Chọn "Tự động" thì app tự chọn một kiểu hợp lý cho mỗi lần tạo. Ảnh luôn được tạo theo kiểu chụp bằng điện thoại, tự nhiên, không bóng bẩy.</p>
 <label>Mô tả thêm (bối cảnh, trang phục… không bắt buộc)</label>
 <input id="gNote" placeholder="VD: trong phòng khách sáng, áo sơ mi trắng">
 <div class="two">
@@ -655,14 +662,25 @@ function gShow(){
 }
 function dataToFile(d,name){var a=d.split(","),t=/:(.*?);/.exec(a[0])[1],b=atob(a[1]),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new File([u],name,{type:t})}
 function shrinkP(f,max){return new Promise(function(r){shrink(f,max,r)})}
+var GO={
+  scene:[["Tự động",""],["Phòng khách","a tidy but lived-in living room with a sofa and everyday household items in the background"],["Phòng ngủ","a bedroom with a bed and soft furnishings, ordinary and slightly lived-in"],["Bếp","a home kitchen counter with ordinary kitchen items nearby"],["Quán cà phê","a casual cafe table with a drink nearby and blurred customers behind"],["Ngoài trời","outdoors on a street or balcony in ordinary daylight, softly blurred background"],["Bàn làm việc","a home desk with a laptop, notebook and everyday desk items"],["Phòng tắm","a bathroom counter or vanity with ordinary bathroom items"]],
+  light:[["Tự động",""],["Cửa sổ ban ngày","soft natural daylight coming from a window on one side, gentle shadows"],["Giờ vàng","warm low golden-hour sunlight with a soft glow"],["Đèn trong nhà","ordinary warm indoor ceiling light, slightly uneven, not studio lighting"],["Flash điện thoại","slight direct phone flash with mild highlights and a soft shadow behind"]],
+  cam:[["Tự động",""],["Tự chụp (selfie)","a handheld selfie taken with the phone front camera, arm slightly visible, slight wide-angle look"],["Người khác chụp","taken by a friend with a phone at eye level, slightly off-center framing"],["Chụp qua gương","a mirror selfie with the phone partly visible in the mirror"],["Cận cảnh sản phẩm","a close-up phone photo focused on the product and the hand holding it, shallow depth of field"]]
+};
+var GR="Make it look like a real photo taken on a recent smartphone, not a studio or CGI image: natural skin texture with visible pores, fine hair strands and flyaways, slight asymmetry, no plastic or over-smoothed skin, natural unretouched colors, mild sensor grain, slightly imperfect framing and focus, a few ordinary everyday objects in the background, realistic hands with five correct fingers, believable shadows and reflections. The product label text and logo must stay sharp and exactly like the reference. ";
+function gOpt(k){var o=GO[k],i=+(S["go"+k]||0);if(i>0&&o[i])return o[i][1];var pool=o.slice(1);return pool[Math.floor(Math.random()*pool.length)][1]}
+function gOptDraw(){["scene","light","cam"].forEach(function(k){
+  var id="go"+k.charAt(0).toUpperCase()+k.slice(1);
+  $(id).innerHTML=GO[k].map(function(o,i){return '<span class="chip'+((+(S["go"+k]||0))===i?' on':'')+'" data-gok="'+k+'" data-goi="'+i+'">'+o[0]+'</span>'}).join("")})}
 function gPrompt(hasModel){
   var note=($("gNote").value||"").trim(),i=+S.gi||0;
-  var p="Create a realistic, high-quality social media product review photo. Image 1 is the real product: keep its exact shape, color, packaging, label text and logo unchanged and do not redesign it. ";
+  var p="Create a realistic social media product review photo, in the style of an authentic customer photo. Image 1 is the real product: keep its exact shape, color, packaging, label text and logo unchanged and do not redesign it. ";
   if(hasModel)p+="Image 2 is the model: keep the same face, hair, skin tone and outfit. The model "+GK[i]+". ";
-  else p+="Show the product as the hero of a clean review photo on a table. ";
-  if(note)p+="Setting and extra details: "+note+". ";
+  else p+="Show the product as the hero of the photo, placed naturally. ";
+  p+="Location: "+gOpt("scene")+". Lighting: "+gOpt("light")+". Camera: "+gOpt("cam")+". ";
+  if(note)p+="Setting and extra details from the user: "+note+". ";
   if(S.style)p+="Visual style: "+S.style+". ";
-  return p+"Natural lighting, sharp focus, vertical-friendly framing, no paper or leaflet, no added text overlays, no watermark.";
+  return p+GR+"No studio lighting, no glossy retouching, no paper or leaflet, no added text overlays, no watermark.";
 }
 function gDraw(){
   $("gOut").innerHTML=G.list.map(function(d,i){return '<div class="gi"><img data-gz="'+i+'" src="'+d+'" alt="Ảnh '+(i+1)+'"><div class="row"><button data-gsel="'+i+'">✔ Chọn</button><button class="g" data-gdl="'+i+'">⬇ Lưu ảnh</button></div></div>'}).join("");
@@ -715,6 +733,8 @@ async function gPick(i){
   fetch("/health").then(function(r){return r.json()}).then(function(h){if(h&&h.images)$("imgSec").style.display=""}).catch(function(){});
   $("gpFile").addEventListener("change",function(e){var f=e.target.files[0];if(!f)return;shrink(f,800,function(d){S.gp=d;save();gShow()});e.target.value=""});
   $("gmFile").addEventListener("change",function(e){var f=e.target.files[0];if(!f)return;shrink(f,800,function(d){S.gm=d;save();gShow()});e.target.value=""});
+  ["goScene","goLight","goCam"].forEach(function(id){$(id).addEventListener("click",function(e){var c=e.target.closest("[data-gok]");if(!c)return;S["go"+c.getAttribute("data-gok")]=+c.getAttribute("data-goi");save();gOptDraw()})});
+  gOptDraw();
   $("giChips").addEventListener("click",function(e){var c=e.target.closest("[data-gi]");if(!c)return;S.gi=+c.getAttribute("data-gi");save();gShow()});
   $("gBtn").onclick=gGen;
   $("gOut").addEventListener("click",function(e){
